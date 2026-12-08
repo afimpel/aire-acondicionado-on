@@ -1,5 +1,7 @@
 # Aire Surrey
 
+<img src="aire-surrey.svg" width="96" alt="Ícono de Aire Surrey">
+
 Control por LAN de un aire Surrey inverter WiFi (553NIQ12KN81F, protocolo Midea V3) desde Linux con KDE.
 
 - `aire-gtk`: ícono en la bandeja. Clic: ventana GTK. Clic derecho: menú. `--oculta` arranca solo con el ícono; `--demo` usa un aire simulado.
