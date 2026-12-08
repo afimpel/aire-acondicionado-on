@@ -1,4 +1,4 @@
-# Prompt: controlá tu aire desde tu computadora
+# <img src="aire-surrey.svg" width="40" align="top" alt=""> Prompt: controlá tu aire desde tu computadora
 
 Para armar algo como este proyecto con **tu** aire y **tu** sistema operativo.
 
@@ -28,7 +28,7 @@ Leé su README y su código. Reusá lo que sirva y adaptá el resto a mi equipo 
 - Andá por etapas y mostrame que cada una funciona antes de seguir.
 - Averiguá lo que puedas solo. Preguntame únicamente lo que no puedas verificar.
 - **No prendas, apagues ni cambies nada en el aire sin avisarme.** Leer el estado está bien.
-- Probá primero con un aire simulado (`--demo`) y decime qué quedó probado en el equipo real y qué no.
+- Decime siempre qué quedó probado en el equipo y qué no.
 - Nunca me pidas claves por el chat. Guardá el token fuera del proyecto, con permisos solo para mi usuario.
 - Usá solo mi red y mi equipo. No escanees redes ajenas.
 
