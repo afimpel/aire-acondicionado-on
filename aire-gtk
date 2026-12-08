@@ -34,8 +34,8 @@ COLOR = {"frio": ("00ffff", "000000"), "calor": ("ff0000", "ffffff"), "seco": ("
          "ventilar": ("c0c0c0", "000000"), "auto": ("000000", "ffffff")}
 AUTOSTART = Path.home() / ".config/autostart/aire-surrey.desktop"
 CSS = b"""
-.temp { font-size: 52px; font-weight: 300; }
-.ac { background: white; color: red; font-size: 40px; font-weight: bold; padding: 14px 22px; }
+.temp { font-weight: 300; }
+.ac { background: white; color: red; font-weight: bold; }
 """ + "".join(f"#barra-{m} {{ background: #{c}; }}\n" for m, (c, _) in {**COLOR, "apagado": ("ffffff", "")}.items()).encode()
 DESKTOP = f"""[Desktop Entry]
 Type=Application
@@ -145,6 +145,52 @@ class Icono:
             self.bus.emit_signal(None, self.RUTA, self.IFAZ, n, None)
 
 
+class Escala:
+    """Agranda todo el contenido junto: letra por CSS, y espacios, medidas e íconos por propiedades."""
+    MEDIDAS = ("margin-top", "margin-bottom", "margin-start", "margin-end", "width-request", "height-request",
+               "border-width", "spacing", "row-spacing", "column-spacing")
+
+    def __init__(self, raiz, pantalla):
+        self.css, self.factor, self.partes, self.combos = Gtk.CssProvider(), 1, [], []
+        raiz.get_style_context().add_class("crece")
+        Gtk.StyleContext.add_provider_for_screen(pantalla, self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.juntar(raiz)
+        self.aplicar(1)
+
+    def juntar(self, w):
+        for p in self.MEDIDAS:
+            if w.find_property(p) and w.get_property(p) > 0:
+                self.partes.append((w, p, w.get_property(p)))
+        if isinstance(w, Gtk.Image):
+            ok, ancho, _ = Gtk.IconSize.lookup(w.get_property("icon-size"))
+            self.partes.append((w, "pixel-size", ancho if ok else 16))
+        if isinstance(w, Gtk.ComboBoxText):
+            self.combos.append(w)
+        if isinstance(w, Gtk.Container):
+            w.forall(self.juntar)
+
+    def soltar_combos(self):
+        """Los desplegables guardan el ancho de la letra anterior; reordenar su única celda lo descarta."""
+        for c in self.combos:
+            c.reorder(c.get_cells()[0], 0)
+            c.queue_resize()
+        return False
+
+    def aplicar(self, f):
+        self.factor = f
+        css = f".temp {{ font-size: {52 * f:.0f}px; }} .ac {{ font-size: {40 * f:.0f}px; padding: {14 * f:.0f}px {22 * f:.0f}px; }}"
+        if f > 1:
+            css += f""" .crece {{ font-size: {f * 100:.0f}%; }}
+                .crece button {{ padding: {4 * f:.0f}px {6 * f:.0f}px; }}
+                .crece check, .crece arrow {{ min-width: {16 * f:.0f}px; min-height: {16 * f:.0f}px; }}
+                .crece tab {{ padding: {4 * f:.0f}px; }}"""
+        self.css.load_from_data(css.encode())
+        for w, p, v in self.partes:
+            w.set_property(p, round(v * f))
+        for ms in (50, 300):  # cuando el estilo nuevo ya está aplicado
+            GLib.timeout_add(ms, self.soltar_combos)
+
+
 class Ventana(Gtk.ApplicationWindow):
     def __init__(self, app, operar):
         super().__init__(application=app, title="Aire Surrey", icon_name="aire-surrey")
@@ -156,15 +202,20 @@ class Ventana(Gtk.ApplicationWindow):
         self.visto, self.etapa = None, None  # último estado confirmado y etapa de la limpieza
         self.hilo = ThreadPoolExecutor(1)  # el módulo WiFi atiende de a un pedido
 
+        todo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(todo)
         caja = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.add(caja)
         self.barra = Gtk.Box(height_request=5)  # color del modo, de lado a lado
-        caja.add(self.barra)
+        todo.add(self.barra)
         self.aviso = Gtk.InfoBar(message_type=Gtk.MessageType.ERROR, no_show_all=True)
         self.aviso_txt = Gtk.Label(wrap=True, max_width_chars=40, xalign=0, visible=True)
         self.aviso.get_content_area().add(self.aviso_txt)
-        caja.add(self.aviso)
-        self.hojas = Gtk.Stack(vhomogeneous=False, halign=Gtk.Align.CENTER)  # al agrandar, solo crece el gráfico
+        todo.add(self.aviso)
+        # EXTERNAL: el contenido agrandado no le fija un mínimo a la ventana, así se puede volver a achicar
+        self.marco = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.EXTERNAL)
+        self.marco.add(caja)
+        todo.pack_start(self.marco, True, True, 0)
+        self.hojas = Gtk.Stack(vhomogeneous=False, halign=Gtk.Align.CENTER)
         self.hojas.add_named(Gtk.Label(label="Conectando…", margin=40), "espera")
         self.hojas.add_named(self.hoja_apagado(), "apagado")
         control = self.hoja_control()
@@ -196,10 +247,33 @@ class Ventana(Gtk.ApplicationWindow):
         self.connect("delete-event", lambda *_: self.hide() or True)  # cerrar deja el ícono
         self.vueltas = 0
         GLib.timeout_add_seconds(10, self.reloj)
-        caja.show_all()
+        todo.show_all()
+        self.escala = Escala(caja, self.get_screen())
+        self.hojas.set_visible_child_name("prendido")  # la medida base es la de la ventana completa
+        self.ambiente.set_text("Interior 28,8° · Exterior -8,8°")  # y con el texto más ancho
+        base = caja.get_preferred_size()[0]
+        self.hojas.set_visible_child_name("espera")
+        self.base = base.width, base.height
+        self.marco.set_min_content_width(base.width)
+        self.marco.set_min_content_height(base.height)
+        self.reescalar = 0
+        self.marco.connect("size-allocate", self.al_medir)
         self.icono = Icono(self.alternar)
         self.pintar()
         self.pedir()
+
+    def al_medir(self, _m, lugar):
+        f = max(1, int(min(lugar.width / self.base[0], lugar.height / self.base[1]) * 20) / 20)
+        if f != self.escala.factor and not self.reescalar:
+            self.reescalar = GLib.idle_add(self.agrandar)
+
+    def agrandar(self):
+        self.reescalar = 0
+        an, al = self.marco.get_allocated_width(), self.marco.get_allocated_height()
+        f = max(1, int(min(an / self.base[0], al / self.base[1]) * 20) / 20)
+        self.escala.aplicar(f)
+        self.grafico.escala = f
+        return False
 
     def alternar(self):
         if self.is_visible() and self.is_active():
@@ -228,7 +302,7 @@ class Ventana(Gtk.ApplicationWindow):
         c.add(ac)
         self.limpiando = Gtk.Label(justify=Gtk.Justification.CENTER, no_show_all=True)
         c.add(self.limpiando)
-        c.add(self.boton("system-shutdown", "Prender", lambda: self.cambiar({"prendido": True})))
+        c.add(self.boton("system-shutdown-symbolic", "Prender", lambda: self.cambiar({"prendido": True})))
         return c
 
     def hoja_extras(self):
@@ -274,7 +348,7 @@ class Ventana(Gtk.ApplicationWindow):
         arriba = Gtk.Box(spacing=12)
         self.ambiente = Gtk.Label(xalign=0)
         arriba.pack_start(self.ambiente, True, True, 0)
-        arriba.add(self.boton("system-shutdown", "Apagar", lambda: self.cambiar({"prendido": False})))
+        arriba.add(self.boton("system-shutdown-symbolic", "Apagar", lambda: self.cambiar({"prendido": False})))
         c.add(arriba)
 
         t = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)

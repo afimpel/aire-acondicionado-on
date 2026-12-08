@@ -63,6 +63,7 @@ class Grafico(Gtk.Box):
     def __init__(self, historial, nota=""):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=14)
         self.historial, self.nota, self.mouse, self.horas = historial, nota, None, 3
+        self.escala = 1
         rango = Gtk.ComboBoxText()
         for k, v in RANGOS.items():
             rango.append(k, v)
@@ -81,7 +82,7 @@ class Grafico(Gtk.Box):
         self.lienzo.queue_draw()
 
     def apuntar(self, x):
-        self.mouse = x
+        self.mouse = None if x is None else x / self.escala
         self.lienzo.queue_draw()
 
     def puntos(self, desde, ancho):
@@ -101,9 +102,10 @@ class Grafico(Gtk.Box):
     def texto(self, c, s, x, y, color, lado=0, negrita=False, chico=True):
         capa = self.lienzo.create_pango_layout(s)
         f = self.lienzo.get_style_context().get_font(Gtk.StateFlags.NORMAL).copy()
-        f.set_size(int(f.get_size() * (0.85 if chico else 1.1)))
+        f.set_size(int(f.get_size() / self.escala * (0.85 if chico else 1.1)))
         f.set_weight(Pango.Weight.BOLD if negrita else Pango.Weight.NORMAL)
         capa.set_font_description(f)
+        PangoCairo.update_layout(c, capa)
         w, h = capa.get_pixel_size()
         c.set_source_rgba(*color)
         c.move_to(x - w * lado, y - h / 2)
@@ -114,7 +116,8 @@ class Grafico(Gtk.Box):
         oscuro = tinta.red + tinta.green + tinta.blue > 1.5
         fuerte, suave, grilla = ((tinta.red, tinta.green, tinta.blue, a) for a in (1, 0.65, 0.14))
         colores = [[int(s[2 if oscuro else 1][i:i + 2], 16) / 255 for i in (0, 2, 4)] for s in SERIES]
-        an, al = w.get_allocated_width(), w.get_allocated_height()
+        c.scale(self.escala, self.escala)
+        an, al = w.get_allocated_width() / self.escala, w.get_allocated_height() / self.escala
         x0, x1, y0, y1 = self.IZQ, an - self.DER, self.ARRIBA, al - self.ABAJO
         ahora = time.time()
         desde = ahora - self.horas * 3600

@@ -18,6 +18,10 @@ Tomadas en modo demo: los valores son simulados.
 |---|---|
 | ![Gráfico](capturas/grafico.png) | ![Apagado](capturas/apagado.png) |
 
+Al agrandar o maximizar la ventana, todo crece con ella:
+
+![Gráfico con la ventana agrandada](capturas/grafico-grande.png)
+
 Ícono de la bandeja, con la temperatura elegida:
 
 | <img src="capturas/icono-frio.png" width="48" alt="Frío"> | <img src="capturas/icono-calor.png" width="48" alt="Calor"> | <img src="capturas/icono-secado.png" width="48" alt="Secado"> | <img src="capturas/icono-ventilador.png" width="48" alt="Ventilador"> | <img src="capturas/icono-auto.png" width="48" alt="Auto"> | <img src="capturas/icono-frio-turbo.png" width="48" alt="Frío con turbo"> | <img src="capturas/icono-calor-turbo.png" width="48" alt="Calor con turbo"> | <img src="capturas/icono-apagado.png" width="48" alt="Apagado"> |
