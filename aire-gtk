@@ -637,8 +637,7 @@ class Ventana(Gtk.ApplicationWindow):
             or [{"clave": 0, "texto": "Se crean desde la ventana", "activo": False}]}]
         if hay and not e["prendido"]:
             return [*([{"texto": "Autolimpieza en curso", "activo": False}] if e["limpieza"] else []),
-                    {"texto": "Prender", "accion": lambda: self.cambiar({"prendido": True})},
-                    *(favs if self.favs else []), salir]
+                    {"texto": "Prender", "accion": lambda: self.cambiar({"prendido": True})}, salir]
 
         def sub(texto, campo, opciones):
             return {"texto": texto, "activo": hay, "sub": [

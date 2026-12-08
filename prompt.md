@@ -90,7 +90,7 @@ Según lo que **mi equipo informe** que soporta:
 ### Bandeja (Windows y Linux)
 
 - Ícono con la temperatura elegida y un color por modo; con turbo, un subrayado; apagado, "AC" en rojo sobre blanco.
-- Clic derecho: menú con todas las funciones. Con el aire apagado, solo Prender, Favoritos y Salir.
+- Clic derecho: menú con todas las funciones. Con el aire apagado, solo Prender y Salir.
 - Clic común: abre la ventana, si también la pedí; si no, muestra el estado.
 - Notificaciones cuando alguien cambia algo desde el control remoto o el celular, y cuando termina la autolimpieza.
 - Opción de iniciar con la sesión.
