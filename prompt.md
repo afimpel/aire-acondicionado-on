@@ -18,7 +18,7 @@ Quiero controlar mi aire acondicionado desde esta computadora, por la red local.
 - Marca y modelo (etiqueta de la unidad interior): [COMPLETAR]
 - ¿Tiene WiFi? ¿Con qué app lo manejo hoy?: [COMPLETAR, o "solo con el control remoto"]
 - Sistema operativo y escritorio: [Windows 11 / macOS / Linux con KDE, GNOME…]
-- Qué quiero: [ícono en la bandeja o barra de menú / ventana / consola / todo]
+- Qué quiero: [consola / ventana / bandeja / barra de menú / todo]
 
 **Referencia:** https://github.com/afimpel/aire-acondicionado-on (Python, Midea V3, probado en Parrot OS 7.5, base Debian 13, con KDE, licencia MIT).
 Leé su README y su código. Reusá lo que sirva y adaptá el resto a mi equipo y a mi sistema.
@@ -57,41 +57,83 @@ Por infrarrojo no hay forma de leer el estado real: si vamos por ahí, avisame y
 
 ## Etapa 3: la aplicación
 
-Separá la lógica del equipo de la interfaz, y usá lo nativo de mi sistema:
+Hacé **lo común** y después solo el grupo que elegí en "Qué quiero". Separá la lógica del equipo de la interfaz: así se puede
+sumar otro grupo más adelante sin rehacer nada.
 
-- **Windows:** área de notificación e inicio automático.
-- **macOS:** barra de menú y LaunchAgent.
-- **Linux con KDE:** StatusNotifierItem; en Wayland, los íconos de bandeja de GTK 3 no sirven.
-- **Linux con GNOME:** la bandeja necesita una extensión; si no la quiero, alcanza con una ventana.
+### Común a todas
 
-Funciones, según lo que **mi equipo informe** que soporta:
+Según lo que **mi equipo informe** que soporta:
 
 - Prender y apagar, modo, temperatura, ventilador y aletas.
 - Turbo, eco, dormir, límite de potencia, display, sonido y autolimpieza (con confirmación).
-- Favoritos: guardar la configuración actual con un nombre y aplicarla con un clic.
-- Ícono con la temperatura elegida y un color por modo; apagado, "AC" en rojo sobre blanco.
-- Ventana que se pueda maximizar, con **controles que crecen con ella**: letras, botones, casillas, íconos y gráfico, todo en la misma
+- Favoritos: guardar la configuración actual con un nombre y volver a aplicarla.
+- Datos técnicos: compresor, serpentinas, consumo y código de error.
+
+### Consola
+
+- Un solo comando, con órdenes cortas que se puedan combinar: `aire on frio 24 fan bajo`.
+- `aire` sin nada muestra el estado; `aire datos`, los datos técnicos; `aire fav Noche` aplica un favorito.
+- Ayuda con `--help`, y código de salida distinto de cero si falla, para usarlo en scripts y tareas programadas.
+
+### Ventana
+
+- Pestañas: Control, Más funciones, Datos y Gráfico. Con el aire apagado, Control muestra solo "AC" y Prender, y Más funciones se oculta.
+- Gráfico de temperatura interior, exterior y elegida, con historial local. Solo registra mientras la app está abierta.
+- Franja arriba con el color del modo.
+- Se puede maximizar, con **controles que crecen con ella**: letras, botones, casillas, íconos y gráfico, todo en la misma
   proporción y sin cortarse. Al restaurarla, tiene que volver a su tamaño normal.
 - **Ícono de Apagar y Prender unificado:** el mismo en los dos botones y en cualquier monitor.
-- Datos técnicos: compresor, serpentinas, consumo y código de error.
-- Gráfico de temperatura interior, exterior y elegida, con historial local.
+- Con el estilo nativo de mi escritorio y un acceso en el menú de aplicaciones.
+
+### Bandeja (Windows y Linux)
+
+- Ícono con la temperatura elegida y un color por modo; con turbo, un subrayado; apagado, "AC" en rojo sobre blanco.
+- Clic derecho: menú con todas las funciones. Con el aire apagado, solo Prender, Favoritos y Salir.
+- Clic común: abre la ventana, si también la pedí; si no, muestra el estado.
 - Notificaciones cuando alguien cambia algo desde el control remoto o el celular, y cuando termina la autolimpieza.
+- Opción de iniciar con la sesión.
+- **Windows:** área de notificación.
+- **Linux con KDE:** StatusNotifierItem; en Wayland, los íconos de bandeja de GTK 3 no sirven.
+- **Linux con GNOME:** necesita una extensión; si no la quiero, proponeme la ventana.
+
+### Barra de menú (macOS)
+
+- Lo mismo que la bandeja, adaptado: la temperatura elegida como texto o ícono en la barra, y todo en el menú que abre el clic.
+- Legible con la barra clara y con la oscura.
+- Notificaciones del sistema, e inicio automático con un LaunchAgent o como ítem de inicio.
+
+### Todo
+
+- Consola, ventana y bandeja (en macOS, barra de menú), con la misma lógica, los mismos favoritos y la misma configuración.
+- Un solo proceso para el ícono y la ventana: cerrar la ventana deja el ícono, y abrir la app de nuevo muestra la que ya está.
+- El menú y la ventana van sincronizados, y la consola se turna con la app para hablar con el equipo.
 
 ## Errores que ya cometimos (no los repitas)
 
-1. **Mandar sin haber leído.** En Midea cada orden lleva el estado completo. Si una respuesta llega sin el estado, la librería
-   conserva sus valores por defecto (apagado, auto, 17°) y cambiar la temperatura **apaga el aire**. Que haya respondido algo
-   no alcanza: confirmá que llegó el estado; si no, no mandes nada.
-2. **Dejar conexiones abiertas.** El módulo WiFi atiende muy pocas. Usá una por vez, cerrala siempre y no dejes mediciones de fondo en paralelo.
-3. **Alarmarse por un corte breve.** Reintentá y avisá recién después de varias fallas seguidas.
-4. **Dar una orden por hecha.** Volvé a leer y compará. Si el equipo no la aceptó, mostralo.
-5. **Una orden por clic.** Juntá los clics seguidos de + y − en una sola.
-6. **Ignorar las incompatibilidades.** Turbo, eco, dormir y anti-helada se excluyen entre sí y dependen del modo.
-7. **Confiar en que el menú se refresca solo.** KDE guarda cada submenú en caché: hay que avisarle los cambios de cada uno.
-8. **Agrandar sin poder volver.** Si el contenido agrandado le fija un mínimo a la ventana, después no se achica. En GTK 3, además,
-   los desplegables recuerdan el ancho anterior y hay que forzarlos a recalcularlo.
-9. **Íconos que cambian según el monitor.** El tema elige otra variante según la escala de la pantalla: usá la versión simbólica
-   (por ejemplo, `system-shutdown-symbolic`) o uno propio.
+### Con el equipo (valen para todas)
+
+- **Mandar sin haber leído.** En Midea cada orden lleva el estado completo. Si una respuesta llega sin el estado, la librería
+  conserva sus valores por defecto (apagado, auto, 17°) y cambiar la temperatura **apaga el aire**. Que haya respondido algo
+  no alcanza: confirmá que llegó el estado; si no, no mandes nada.
+- **Dejar conexiones abiertas.** El módulo WiFi atiende muy pocas. Usá una por vez, cerrala siempre y no dejes mediciones de fondo en paralelo.
+- **Dar una orden por hecha.** Volvé a leer y compará. Si el equipo no la aceptó, mostralo.
+- **Ignorar las incompatibilidades.** Turbo, eco, dormir y anti-helada se excluyen entre sí y dependen del modo.
+
+### En la ventana, la bandeja y la barra de menú
+
+- **Alarmarse por un corte breve.** Reintentá y avisá recién después de varias fallas seguidas.
+- **Una orden por clic.** Juntá los clics seguidos de + y − en una sola.
+
+### En la ventana
+
+- **Agrandar sin poder volver.** Si el contenido agrandado le fija un mínimo a la ventana, después no se achica. En GTK 3, además,
+  los desplegables recuerdan el ancho anterior y hay que forzarlos a recalcularlo.
+- **Íconos que cambian según el monitor.** El tema elige otra variante según la escala de la pantalla: usá la versión simbólica
+  (por ejemplo, `system-shutdown-symbolic`) o uno propio.
+
+### En la bandeja
+
+- **Confiar en que el menú se refresca solo.** KDE guarda cada submenú en caché: hay que avisarle los cambios de cada uno.
 
 ## Al terminar
 
