@@ -690,9 +690,10 @@ class Ventana(Gtk.ApplicationWindow):
                              e["turbo"])
         else:
             self.icono.poner("AC", "ffffff", "ff0000", f"{'Autolimpieza en curso' if e['limpieza'] else 'Apagado'} · {ambiente}")
-        if not e["prendido"] and self.solapas.get_current_page() == 1:
+        if not e["prendido"] and self.solapas.get_current_page() in (1, 3):
             self.solapas.set_current_page(0)
-        self.extras.set_visible(e["prendido"])  # las otras pestañas están siempre
+        self.extras.set_visible(e["prendido"])  # apagado quedan Control y Datos
+        self.grafico.set_visible(e["prendido"])
         self.limpiando.set_text("Autolimpieza en curso" + (f"\n{ETAPAS[self.etapa]}" if self.etapa is not None else ""))
         self.limpiando.set_visible(bool(e["limpieza"]))
         self.pie_inicio.set_visible(e["prendido"])

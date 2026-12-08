@@ -77,8 +77,10 @@ Según lo que **mi equipo informe** que soporta:
 
 ### Ventana
 
-- Pestañas: Control, Más funciones, Datos y Gráfico. Con el aire apagado, Control muestra solo "AC" y Prender, y Más funciones se oculta.
-- Gráfico de temperatura interior, exterior y elegida, con historial local. Solo registra mientras la app está abierta.
+- Pestañas: Control, Más funciones, Datos y Gráfico. Con el aire apagado, Control muestra solo "AC" y Prender,
+  y se ocultan Más funciones y Gráfico.
+- Gráfico de temperatura interior, exterior y elegida, con historial local. Se ve solo con el aire prendido, pero registra
+  siempre que la app esté abierta.
 - Franja arriba con el color del modo.
 - Se puede maximizar, con **controles que crecen con ella**: letras, botones, casillas, íconos y gráfico, todo en la misma
   proporción y sin cortarse. Al restaurarla, tiene que volver a su tamaño normal.
