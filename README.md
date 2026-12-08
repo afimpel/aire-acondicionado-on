@@ -4,7 +4,7 @@ Control por LAN de un aire Surrey inverter WiFi (553NIQ12KN81F, protocolo Midea 
 
 - `aire-gtk`: ícono en la bandeja. Clic: ventana GTK. Clic derecho: menú. `--oculta` arranca solo con el ícono; `--demo` usa un aire simulado.
 - `aire`: lo mismo desde la consola (`./aire --help`).
-- `nucleo.py`: lógica común. `menu_dbus.py`: menú de bandeja (com.canonical.dbusmenu).
+- `nucleo.py`: lógica común. `menu_dbus.py`: menú de bandeja (com.canonical.dbusmenu). `grafico.py`: historial de temperaturas (7 días, en `~/.local/share/aire/historial.csv`) y su gráfico.
 
 ## Instalación
 
@@ -17,6 +17,10 @@ install -Dm644 aire-surrey.svg ~/.local/share/icons/hicolor/scalable/apps/aire-s
 ./aire config      # busca el aire y pide el token (una sola vez)
 ./aire-gtk
 ```
+
+## ¿Otro aire u otro sistema operativo?
+
+En [prompt.md](prompt.md) hay un prompt para armar lo mismo con tu equipo, usando un asistente de IA.
 
 ## Token
 

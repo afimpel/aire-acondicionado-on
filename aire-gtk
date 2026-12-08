@@ -15,6 +15,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
+from grafico import Grafico, Historial  # noqa: E402
 from menu_dbus import Menu  # noqa: E402
 from nucleo import (DATOS, ESPECIALES, SILENCIO, AireError, ajustar, como_favorito, favoritos,  # noqa: E402
                     guardar_favoritos, mostrar, operar, validar)  # noqa: E402
@@ -169,8 +170,11 @@ class Ventana(Gtk.ApplicationWindow):
         control = self.hoja_control()
         self.hojas.add_named(control, "prendido")
         self.extras = self.hoja_extras()
+        self.historial = Historial(None) if operar is simular else Historial()
+        self.grafico = Grafico(self.historial, "datos simulados" if operar is simular else "")
         self.solapas = Gtk.Notebook(margin=18)
-        for titulo, hoja in (("Control", self.hojas), ("Más funciones", self.extras), ("Datos", self.hoja_datos())):
+        for titulo, hoja in (("Control", self.hojas), ("Más funciones", self.extras), ("Datos", self.hoja_datos()),
+                             ("Gráfico", self.grafico)):
             self.solapas.append_page(hoja, Gtk.Label(label=titulo))
         self.solapas.connect("switch-page", lambda _n, _h, i: i == 2 and GLib.idle_add(self.pedir))
         caja.add(self.solapas)
@@ -460,6 +464,8 @@ class Ventana(Gtk.ApplicationWindow):
             else:
                 self.aviso.hide()
             self.avisar(e)
+            if self.historial.agregar(e):
+                self.grafico.lienzo.queue_draw()
             if not self.en_curso:
                 self.e = {**e, **self.pend}
             for _, a, unidad in DATOS:
@@ -612,7 +618,7 @@ class Ventana(Gtk.ApplicationWindow):
             self.icono.poner("AC", "ffffff", "ff0000", f"{'Autolimpieza en curso' if e['limpieza'] else 'Apagado'} · {ambiente}")
         if not e["prendido"] and self.solapas.get_current_page() == 1:
             self.solapas.set_current_page(0)
-        self.extras.set_visible(e["prendido"])  # Control y Datos están siempre
+        self.extras.set_visible(e["prendido"])  # las otras pestañas están siempre
         self.limpiando.set_text("Autolimpieza en curso" + (f"\n{ETAPAS[self.etapa]}" if self.etapa is not None else ""))
         self.limpiando.set_visible(bool(e["limpieza"]))
         self.pie_inicio.set_visible(e["prendido"])

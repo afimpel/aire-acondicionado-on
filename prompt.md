@@ -1,0 +1,89 @@
+# Prompt: controlá tu aire desde tu computadora
+
+Para armar algo como este proyecto con **tu** aire y **tu** sistema operativo.
+
+1. Abrí un asistente que pueda ejecutar comandos en tu PC (por ejemplo, Claude Code) en una carpeta vacía.
+2. Completá los datos de abajo y pegá todo lo que sigue a la línea.
+3. No escribas claves ni tokens en el chat: cargalos vos en la terminal cuando el programa los pida.
+
+---
+
+Quiero controlar mi aire acondicionado desde esta computadora, por la red local.
+
+**Mis datos**
+
+- Marca y modelo (etiqueta de la unidad interior): [COMPLETAR]
+- ¿Tiene WiFi? ¿Con qué app lo manejo hoy?: [COMPLETAR, o "solo con el control remoto"]
+- Sistema operativo y escritorio: [Windows 11 / macOS / Linux con KDE, GNOME…]
+- Qué quiero: [ícono en la bandeja o barra de menú / ventana / consola / todo]
+
+**Referencia:** https://github.com/afimpel/aire-acondicionado-on (Python, Midea V3, Linux con KDE, licencia MIT).
+Leé su README y su código. Reusá lo que sirva y adaptá el resto a mi equipo y a mi sistema.
+
+## Cómo trabajar
+
+- Andá por etapas y mostrame que cada una funciona antes de seguir.
+- Averiguá lo que puedas solo. Preguntame únicamente lo que no puedas verificar.
+- **No prendas, apagues ni cambies nada en el aire sin avisarme.** Leer el estado está bien.
+- Probá primero con un aire simulado (`--demo`) y decime qué quedó probado en el equipo real y qué no.
+- Nunca me pidas claves por el chat. Guardá el token fuera del proyecto, con permisos solo para mi usuario.
+- Usá solo mi red y mi equipo. No escanees redes ajenas.
+
+## Etapa 1: identificar el protocolo
+
+Buscá el modelo y confirmá qué plataforma usa. La marca sola no alcanza: muchas venden equipos de otro fabricante.
+
+| Plataforma | Pistas | Por dónde empezar |
+|---|---|---|
+| Midea (Surrey, Carrier, Comfee y otras) | Red `net_ac_xxxx`, puerto 6444 | `msmart-ng` |
+| Tuya / Smart Life | App Smart Life o Tuya, puerto 6668 | `tinytuya` |
+| Gree y derivados | App Gree+ o EWPE Smart, UDP 7000 | `greeclimate` |
+| Daikin, LG, Samsung, Mitsubishi, etc. | App propia de la marca | La integración de Home Assistant de esa marca |
+| Sin WiFi, o protocolo cerrado | Solo control remoto | Emisor infrarrojo WiFi (Broadlink o ESP32 con ESPHome) |
+
+Por infrarrojo no hay forma de leer el estado real: si vamos por ahí, avisame y que la app lo deje claro.
+
+## Etapa 2: conectarlo
+
+1. Si todavía no está en el WiFi, guiame para vincularlo con la app oficial. Suele necesitar 2,4 GHz y una red sin aislamiento de clientes.
+2. Descubrilo en la red y recomendame reservarle una IP fija en el router.
+3. Si hace falta un token o clave local, buscá el método que funcione **hoy**, porque cambia seguido.
+   En Midea V3, a fines de 2026 funcionaba la nube SmartHome con cuenta propia y el aire vinculado a ella; NetHome Plus ya no entregaba tokens.
+   Si la nube bloquea por intentos fallidos, esperá: no insistas.
+4. Leé el estado y mostrámelo.
+
+## Etapa 3: la aplicación
+
+Separá la lógica del equipo de la interfaz, y usá lo nativo de mi sistema:
+
+- **Windows:** área de notificación e inicio automático.
+- **macOS:** barra de menú y LaunchAgent.
+- **Linux con KDE:** StatusNotifierItem; en Wayland, los íconos de bandeja de GTK 3 no sirven.
+- **Linux con GNOME:** la bandeja necesita una extensión; si no la quiero, alcanza con una ventana.
+
+Funciones, según lo que **mi equipo informe** que soporta:
+
+- Prender y apagar, modo, temperatura, ventilador y aletas.
+- Turbo, eco, dormir, límite de potencia, display, sonido y autolimpieza (con confirmación).
+- Favoritos: guardar la configuración actual con un nombre y aplicarla con un clic.
+- Ícono con la temperatura elegida y un color por modo; apagado, "AC" en rojo sobre blanco.
+- Datos técnicos: compresor, serpentinas, consumo y código de error.
+- Gráfico de temperatura interior, exterior y elegida, con historial local.
+- Notificaciones cuando alguien cambia algo desde el control remoto o el celular, y cuando termina la autolimpieza.
+
+## Errores que ya cometimos (no los repitas)
+
+1. **Mandar sin haber leído.** En Midea cada orden lleva el estado completo. Si una respuesta llega sin el estado, la librería
+   conserva sus valores por defecto (apagado, auto, 17°) y cambiar la temperatura **apaga el aire**. Que haya respondido algo
+   no alcanza: confirmá que llegó el estado; si no, no mandes nada.
+2. **Dejar conexiones abiertas.** El módulo WiFi atiende muy pocas. Usá una por vez, cerrala siempre y no dejes mediciones de fondo en paralelo.
+3. **Alarmarse por un corte breve.** Reintentá y avisá recién después de varias fallas seguidas.
+4. **Dar una orden por hecha.** Volvé a leer y compará. Si el equipo no la aceptó, mostralo.
+5. **Una orden por clic.** Juntá los clics seguidos de + y − en una sola.
+6. **Ignorar las incompatibilidades.** Turbo, eco, dormir y anti-helada se excluyen entre sí y dependen del modo.
+7. **Confiar en que el menú se refresca solo.** KDE guarda cada submenú en caché: hay que avisarle los cambios de cada uno.
+
+## Al terminar
+
+Dejame un README con la instalación, decime qué archivos conviene respaldar (sobre todo el token) y, si voy a publicarlo,
+revisá antes que no queden tokens, IP, mails ni rutas personales en el código ni en el historial de git.
