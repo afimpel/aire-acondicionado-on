@@ -18,7 +18,7 @@ Tomadas en modo demo: los valores son simulados.
 |---|---|
 | ![Gráfico](capturas/grafico.png) | ![Apagado](capturas/apagado.png) |
 
-Ícono de la bandeja: frío, calor, secado, ventilador, auto, frío con turbo (subrayado) y apagado.
+Ícono de la bandeja: frío, calor, secado, ventilador, auto, frío con turbo y calor con turbo (subrayados) y apagado.
 
 ![Íconos de la bandeja](capturas/iconos.png)
 
