@@ -20,6 +20,8 @@ install -Dm644 aire-surrey.svg ~/.local/share/icons/hicolor/scalable/apps/aire-s
 
 ## ¿Otro aire u otro sistema operativo?
 
+Este proyecto fue probado en **Parrot OS 7.5 con KDE**.
+
 En [prompt.md](prompt.md) hay un prompt para armar lo mismo con tu equipo, usando un asistente de IA.
 
 ## Token
