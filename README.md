@@ -18,9 +18,11 @@ Tomadas en modo demo: los valores son simulados.
 |---|---|
 | ![Gráfico](capturas/grafico.png) | ![Apagado](capturas/apagado.png) |
 
-Ícono de la bandeja: frío, calor, secado, ventilador, auto, frío con turbo y calor con turbo (subrayados) y apagado.
+Ícono de la bandeja, con la temperatura elegida:
 
-![Íconos de la bandeja](capturas/iconos.png)
+| ![Frío](capturas/icono-frio.png) | ![Calor](capturas/icono-calor.png) | ![Secado](capturas/icono-secado.png) | ![Ventilador](capturas/icono-ventilador.png) | ![Auto](capturas/icono-auto.png) | ![Frío con turbo](capturas/icono-frio-turbo.png) | ![Calor con turbo](capturas/icono-calor-turbo.png) | ![Apagado](capturas/icono-apagado.png) |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| Frío | Calor | Secado | Ventilador | Auto | Frío con turbo | Calor con turbo | Apagado |
 
 ## Instalación
 
