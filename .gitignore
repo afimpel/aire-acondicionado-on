@@ -1,0 +1,6 @@
+.venv/
+*.tgz
+informe-*.pdf
+__pycache__/
+*.jpeg
+*.jpg

@@ -1,0 +1,34 @@
+# Aire Surrey
+
+Control por LAN de un aire Surrey inverter WiFi (553NIQ12KN81F, protocolo Midea V3) desde Linux con KDE.
+
+- `aire-gtk`: ícono en la bandeja. Clic: ventana GTK. Clic derecho: menú. `--oculta` arranca solo con el ícono; `--demo` usa un aire simulado.
+- `aire`: lo mismo desde la consola (`./aire --help`).
+- `nucleo.py`: lógica común. `menu_dbus.py`: menú de bandeja (com.canonical.dbusmenu).
+
+## Instalación
+
+Necesita Python 3, PyGObject con GTK 3 y pycairo del sistema, y el tema GTK Breeze.
+
+```sh
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
+install -Dm644 aire-surrey.svg ~/.local/share/icons/hicolor/scalable/apps/aire-surrey.svg
+./aire config      # busca el aire y pide el token (una sola vez)
+./aire-gtk
+```
+
+## Token
+
+`./aire config` pide mail y clave de la nube SmartHome de Midea, con el aire ya vinculado a esa cuenta. No los guarda.
+El token queda en `~/.config/aire/config.json`, fuera del repo, junto con los favoritos. Conviene tener una copia:
+la nube NetHome Plus dejó de entregar tokens en agosto de 2026.
+
+## A tener en cuenta
+
+- Cada orden manda el estado completo, así que nunca hay que enviar nada sin haber leído antes el estado real (`leer()`).
+- El módulo WiFi atiende muy pocas conexiones: se usa una por vez y siempre se cierra (`conexion()`).
+
+## Licencia
+
+[MIT](LICENSE). Proyecto independiente, sin relación con Surrey, Carrier ni Midea.

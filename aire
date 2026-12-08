@@ -1,0 +1,139 @@
+#!/bin/sh
+''''exec "$(dirname "$(readlink -f "$0")")/.venv/bin/python" "$0" "$@" # usa el .venv que está al lado '''
+AYUDA = """Control del aire Surrey (Midea V3) por LAN.
+
+  aire                    estado
+  aire on | off           prender / apagar
+  aire 24                 cambiar la temperatura (no lo prende)
+  aire frio 24            modo: frio, calor, auto, seco, ventilar
+  aire fan auto           ventilador: auto, max, alto, medio, bajo, silencio
+  aire turbo on | off     también: eco, dormir, helada, sin-viento, ionizador, display
+  aire limite 50          límite de potencia: 50, 75 o 100
+  aire limpieza           autolimpieza del equipo
+  aire datos              lecturas del compresor, serpentinas, consumo, etc.
+  aire vertical on | off | 1 a 5   mover, frenar o fijar las aletas (también horizontal)
+  aire on frio 24 fan bajo    se pueden combinar
+  aire fav [nombre]       listar los favoritos o aplicar uno (se crean en la ventana)
+  aire config [IP]        buscar el equipo y guardar IP, token y key
+                          (pide mail y clave de SmartHome; no los guarda)
+"""
+import asyncio
+import getpass
+import json
+import os
+import sys
+
+from msmart.cloud import CloudError, SmartHomeCloud
+from msmart.discover import Discover
+from msmart.lan import AuthenticationError, Security
+
+from nucleo import (AC, ALETAS, BOOLEANOS, CONF, DATOS, ESPECIALES, MODOS, AireError, favoritos, leer,
+                    mostrar, operar)
+
+
+def parsear(args):
+    cambios, it = {}, iter(args)
+    for a in it:
+        a = a.lower()
+        if a in ("on", "off"):
+            cambios["prendido"] = a == "on"
+        elif a in MODOS:
+            cambios["modo"] = a
+        elif a == "limpieza":
+            cambios[a] = True
+        elif a == "limite":
+            v = next(it, "")
+            cambios[a] = int(v) if v.isdigit() else v
+        elif a in ALETAS:
+            v = next(it, "").lower()
+            if v not in ("on", "off", "1", "2", "3", "4", "5"):
+                raise AireError(f"Usar: aire {a} on | off | 1 a 5")
+            cambios[a] = v == "on"
+            if v.isdigit():
+                cambios[f"pos_{a}"] = int(v)
+        elif a.replace("-", "_") in BOOLEANOS - {"prendido"}:
+            v = next(it, "").lower()
+            if v not in ("on", "off"):
+                raise AireError(f"Usar: aire {a} on | off")
+            cambios[a.replace("-", "_")] = v == "on"
+        elif a == "fan":
+            cambios["fan"] = next(it, "").lower()
+        else:
+            try:
+                cambios["temp"] = float(a.replace(",", "."))
+            except ValueError:
+                raise AireError(f"No entiendo '{a}'.\n{AYUDA}") from None
+    return cambios
+
+
+async def autenticar(d):
+    """Pide el token a la nube SmartHome y lo prueba contra el equipo."""
+    cuenta = input("Mail de la cuenta: ").strip()
+    nube = SmartHomeCloud("US", account=cuenta, password=getpass.getpass("Clave: "))
+    await nube.login()
+    print("Login correcto, pidiendo el token…")
+    error = None
+    for orden in ("little", "big"):
+        udpid = Security.udpid(d.id.to_bytes(6, orden)).hex()
+        try:
+            token, key = await nube.get_token(udpid, d.id)
+            await d.authenticate(token, key)
+            if await leer(d):
+                return
+            error = "el aire no respondió"
+        except (CloudError, AuthenticationError) as e:
+            error = e
+    raise AireError(f"La cuenta entró, pero no conseguí un token válido: {error}")
+
+
+async def config(ip=None):
+    ds = await Discover.discover(auto_connect=False, **({"target": ip} if ip else {}))
+    ds = [x for x in ds if isinstance(x, AC)]
+    if not ds:
+        raise AireError("No encontré el aire en la red.")
+    if len(ds) > 1:
+        raise AireError("Hay varios equipos, indicá la IP: " + ", ".join(x.ip for x in ds))
+    d = ds[0]
+    print(f"Aire encontrado en {d.ip}")
+    await autenticar(d)
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(CONF, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"ip": d.ip, "port": d.port, "id": d.id, "token": d.token, "key": d.key}, f)
+    print(f"Guardado {d.ip} en {CONF}")
+
+
+async def main(args):
+    if args and args[0] in ("-h", "--help", "ayuda"):
+        return print(AYUDA)
+    if args and args[0] == "config":
+        return await config(*args[1:2])
+    if args == ["datos"]:
+        d = (await operar(datos=True))["datos"]
+        return print("\n".join(f"{t + ':':26}{mostrar(d[a], u)}" for t, a, u in DATOS))
+    if args and args[0] == "fav":
+        favs, nombre = favoritos(), " ".join(args[1:])
+        if not nombre:
+            return print("\n".join(favs) or "No hay favoritos guardados.")
+        cambios = next((f for n, f in favs.items() if n.lower() == nombre.lower()), None)
+        if cambios is None:
+            raise AireError(f"No existe el favorito '{nombre}'.")
+    else:
+        cambios = parsear([] if args == ["estado"] else args)
+    e = await operar(cambios)
+    activas = "".join(f" · {k.upper().replace('_', ' ')}" for k in (*ESPECIALES, "sin_viento", "ionizador", "limpieza") if e[k])
+    activas += f" · LÍMITE {e['limite']}%" if e["limite"] not in (None, 100) else ""
+    print(f"{'PRENDIDO' if e['prendido'] else 'APAGADO'} · {e['modo']} · {e['temp']}° · fan {e['fan']}{activas}")
+    print("Aletas: " + " · ".join(
+        f"{k} {'en movimiento' if e[k] else 'posición %d' % e['pos_' + k] if e['pos_' + k] else 'quieta'}" for k in ALETAS))
+    print(f"Interior {e['interior']}° · Exterior {e['exterior']}°")
+
+
+try:
+    asyncio.run(main(sys.argv[1:]))
+except CloudError as e:
+    sys.exit(f"La nube de Midea no dio el token: {e}")
+except AireError as e:
+    sys.exit(str(e))
+except (EOFError, KeyboardInterrupt):
+    sys.exit("Cancelado.")

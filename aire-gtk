@@ -1,0 +1,667 @@
+#!/bin/sh
+''''exec "$(dirname "$(readlink -f "$0")")/.venv/bin/python" "$0" "$@" # usa el .venv que está al lado '''
+"""Aire Surrey: ícono en la bandeja de KDE con ventana GTK (clic) y menú (clic derecho).
+
+--oculta arranca solo con el ícono; --demo usa un aire simulado.
+"""
+import asyncio
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+
+from menu_dbus import Menu  # noqa: E402
+from nucleo import (DATOS, ESPECIALES, SILENCIO, AireError, ajustar, como_favorito, favoritos,  # noqa: E402
+                    guardar_favoritos, mostrar, operar, validar)  # noqa: E402
+
+MODOS = {"frio": "Frío", "calor": "Calor", "auto": "Auto", "seco": "Seco", "ventilar": "Ventilar"}
+FAN = {"auto": "Auto", "silencio": "Silencio", "bajo": "Bajo", "medio": "Medio", "alto": "Alto", "max": "Máximo"}
+EXTRAS = {"eco": ("Eco", "Ahorro de energía"), "dormir": ("Dormir", "Ajuste nocturno"),
+          "helada": ("Anti-helada", "Mantener 8°"), "sin_viento": ("Sin viento directo", "Desviar el aire"),
+          "ionizador": ("Ionizador", "Purificar el aire"), "display": ("Display", "Luz del equipo")}
+LIMITE = {100: "Sin límite", 75: "75 %", 50: "50 %"}
+GRACIA = 20  # segundos tras una orden propia en que el equipo todavía puede acomodar cosas solo
+ETAPAS = ("congelando la serpentina", "derritiendo el hielo", "secando")
+ALETA = {"quieta": "Quieta", "mover": "En movimiento", **{str(n): f"Posición {n}" for n in range(1, 6)}}
+# Ícono de la bandeja: fondo y número por modo (cyan, red, yellow, silver, black)
+COLOR = {"frio": ("00ffff", "000000"), "calor": ("ff0000", "ffffff"), "seco": ("ffff00", "000000"),
+         "ventilar": ("c0c0c0", "000000"), "auto": ("000000", "ffffff")}
+AUTOSTART = Path.home() / ".config/autostart/aire-surrey.desktop"
+CSS = b"""
+.temp { font-size: 52px; font-weight: 300; }
+.ac { background: white; color: red; font-size: 40px; font-weight: bold; padding: 14px 22px; }
+""" + "".join(f"#barra-{m} {{ background: #{c}; }}\n" for m, (c, _) in {**COLOR, "apagado": ("ffffff", "")}.items()).encode()
+DESKTOP = f"""[Desktop Entry]
+Type=Application
+Name=Aire Surrey
+Comment=Control del aire acondicionado
+Exec={Path(__file__).resolve()}{{opciones}}
+Icon=aire-surrey
+Categories=Utility;
+"""
+demo = {"prendido": True, "modo": "frio", "temp": 24.0, "fan": "auto", "turbo": False, "eco": False,
+        "dormir": False, "helada": False, "ionizador": False, "display": True, "sin_viento": False, "limite": 100, "limpieza": False, "vertical": True, "horizontal": False,
+        "pos_vertical": 0, "pos_horizontal": 3, "interior": 26.5, "exterior": 33.0}
+
+
+async def simular(cambios=None, datos=False):
+    demo.update(ajustar(demo, validar(cambios or {})))
+    return {**demo, **({"datos": dict.fromkeys((a for _, a, _ in DATOS), 22.5)} if datos else {})}
+
+
+def etapa_limpieza(datos, antes):
+    """El equipo no informa la etapa: se deduce de la serpentina y el compresor, y solo avanza."""
+    serp, hz = datos["indoor_coil_temperature"], datos["compressor_frequency"]
+    serp_ext, ext = datos["outdoor_coil_temperature"], datos["outdoor_temperature"]
+    if None in (serp, hz, serp_ext, ext):
+        return antes
+    calienta = hz > 0 and serp_ext < ext - 5  # ciclo invertido: la serpentina fría es la de afuera
+    etapa = antes or (1 if calienta or hz == 0 and serp < 5 else 0)
+    return 2 if etapa and serp > 15 else etapa
+
+
+def grados(n):
+    return "--" if n is None else f"{n:g}°".replace(".", ",")
+
+
+def dibujar(texto, color, tinta, linea=False):
+    """Ícono de 64x64 en el formato de la bandeja: ARGB32 big-endian."""
+    def rgb(h):
+        return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    n = 64
+    sup = cairo.ImageSurface(cairo.FORMAT_ARGB32, n, n)
+    c = cairo.Context(sup)
+    c.set_source_rgb(*rgb(color))
+    c.paint()
+    c.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    c.set_font_size(42)
+    t = c.text_extents(texto)
+    c.move_to((n - t.width) / 2 - t.x_bearing, (n - t.height) / 2 - t.y_bearing)
+    c.set_source_rgb(*rgb(tinta))
+    c.show_text(texto)
+    if linea:  # turbo: línea de 2 px y 1 de margen abajo, medidos en la bandeja (22 px; 3 de 64 = 1)
+        c.rectangle(0, n - 9, n, 6)
+        c.fill()
+    sup.flush()
+    b = bytearray(sup.get_data())
+    b[0::4], b[1::4], b[2::4], b[3::4] = b[3::4], b[2::4], b[1::4], b[0::4]
+    return n, n, bytes(b)
+
+
+class Icono:
+    """StatusNotifierItem mínimo. GTK3 no tiene ícono de bandeja con clic izquierdo en Wayland."""
+    XML = """<node><interface name="org.kde.StatusNotifierItem">
+      <property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/>
+      <property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/>
+      <property name="IconName" type="s" access="read"/><property name="IconPixmap" type="a(iiay)" access="read"/>
+      <property name="ToolTip" type="(sa(iiay)ss)" access="read"/><property name="ItemIsMenu" type="b" access="read"/>
+      <property name="Menu" type="o" access="read"/>
+      <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+      <method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+      <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+      <method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+      <signal name="NewIcon"/><signal name="NewToolTip"/>
+    </interface></node>"""
+    RUTA, IFAZ, WATCHER = "/StatusNotifierItem", "org.kde.StatusNotifierItem", "org.kde.StatusNotifierWatcher"
+
+    def __init__(self, al_tocar):
+        self.al_tocar, self.actual = al_tocar, None
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.menu = Menu(self.bus)
+        self.poner("?", "9fb0bd", "101820", "Conectando…")
+        self.bus.register_object(self.RUTA, Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0],
+                                 self.metodo, self.propiedad, None)
+        # También vuelve a registrarse si se reinicia plasmashell
+        Gio.bus_watch_name_on_connection(self.bus, self.WATCHER, Gio.BusNameWatcherFlags.NONE, self.registrar, None)
+
+    def registrar(self, *_):
+        self.bus.call(self.WATCHER, "/StatusNotifierWatcher", self.WATCHER, "RegisterStatusNotifierItem",
+                      GLib.Variant("(s)", (self.bus.get_unique_name(),)), None, Gio.DBusCallFlags.NONE, -1, None, None)
+
+    def metodo(self, _c, _s, _r, _i, nombre, _p, inv):
+        inv.return_value(None)
+        if nombre == "Activate":
+            self.al_tocar()
+
+    def propiedad(self, _c, _s, _r, _i, nombre):
+        return {"Category": GLib.Variant("s", "Hardware"), "Id": GLib.Variant("s", "aire-surrey"),
+                "Title": GLib.Variant("s", "Aire Surrey"), "Status": GLib.Variant("s", "Active"),
+                "IconName": GLib.Variant("s", ""), "IconPixmap": GLib.Variant("a(iiay)", [self.pixmap]),
+                "ToolTip": GLib.Variant("(sa(iiay)ss)", ("", [], "Aire Surrey", self.detalle)),
+                "ItemIsMenu": GLib.Variant("b", False), "Menu": GLib.Variant("o", Menu.RUTA)}[nombre]
+
+    def poner(self, texto, color, tinta, detalle, linea=False):
+        if self.actual == (texto, color, tinta, detalle, linea):
+            return
+        self.actual, self.detalle = (texto, color, tinta, detalle, linea), detalle
+        self.pixmap = dibujar(texto, color, tinta, linea)
+        for n in ("NewIcon", "NewToolTip"):
+            self.bus.emit_signal(None, self.RUTA, self.IFAZ, n, None)
+
+
+class Ventana(Gtk.ApplicationWindow):
+    def __init__(self, app, operar):
+        super().__init__(application=app, title="Aire Surrey", resizable=False, icon_name="aire-surrey")
+        self.operar, self.e, self.pend = operar, None, {}
+        self.en_curso, self.espera, self.pintando = 0, 0, False
+        self.fallo_orden = self.reintento = False
+        self.fallas = 0
+        self.ultima_orden = -GRACIA
+        self.visto, self.etapa = None, None  # último estado confirmado y etapa de la limpieza
+        self.hilo = ThreadPoolExecutor(1)  # el módulo WiFi atiende de a un pedido
+
+        caja = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(caja)
+        self.barra = Gtk.Box(height_request=5)  # color del modo, de lado a lado
+        caja.add(self.barra)
+        self.aviso = Gtk.InfoBar(message_type=Gtk.MessageType.ERROR, no_show_all=True)
+        self.aviso_txt = Gtk.Label(wrap=True, max_width_chars=40, xalign=0, visible=True)
+        self.aviso.get_content_area().add(self.aviso_txt)
+        caja.add(self.aviso)
+        self.hojas = Gtk.Stack(vhomogeneous=False)
+        self.hojas.add_named(Gtk.Label(label="Conectando…", margin=40), "espera")
+        self.hojas.add_named(self.hoja_apagado(), "apagado")
+        control = self.hoja_control()
+        self.hojas.add_named(control, "prendido")
+        self.extras = self.hoja_extras()
+        self.solapas = Gtk.Notebook(margin=18)
+        for titulo, hoja in (("Control", self.hojas), ("Más funciones", self.extras), ("Datos", self.hoja_datos())):
+            self.solapas.append_page(hoja, Gtk.Label(label=titulo))
+        self.solapas.connect("switch-page", lambda _n, _h, i: i == 2 and GLib.idle_add(self.pedir))
+        caja.add(self.solapas)
+
+        self.favs = favoritos()
+        self.b_favs = Gtk.MenuButton(label="Favoritos", always_show_image=True, sensitive=False,
+                                     image=Gtk.Image.new_from_icon_name("bookmarks", Gtk.IconSize.BUTTON),
+                                     popover=self.hoja_favoritos())
+        control.add(self.b_favs)
+        pie = Gtk.Box(border_width=8)
+        inicio = Gtk.CheckButton(label="Iniciar con la sesión", active=AUTOSTART.exists())
+        inicio.connect("toggled", self.cambiar_inicio)
+        pie.pack_start(inicio, True, True, 0)
+        pie.add(self.boton("application-exit", "Salir", self.salir))
+        self.pie_inicio = inicio
+        caja.add(Gtk.Separator())
+        caja.add(pie)
+
+        self.connect("delete-event", lambda *_: self.hide() or True)  # cerrar deja el ícono
+        self.vueltas = 0
+        GLib.timeout_add_seconds(10, self.reloj)
+        caja.show_all()
+        self.icono = Icono(self.alternar)
+        self.pintar()
+        self.pedir()
+
+    def alternar(self):
+        if self.is_visible() and self.is_active():
+            return self.hide()
+        self.hide()  # en Wayland, volver a mostrarla es lo que la trae al frente
+        self.present()
+
+    def cambiar_inicio(self, b):
+        if b.get_active():
+            AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
+            AUTOSTART.write_text(DESKTOP.format(opciones=" --oculta"))
+        else:
+            AUTOSTART.unlink(missing_ok=True)
+        self.icono.menu.poner(self.items())
+
+    def boton(self, icono, texto, accion):
+        b = Gtk.Button(label=texto, always_show_image=True, valign=Gtk.Align.CENTER,
+                       image=Gtk.Image.new_from_icon_name(icono, Gtk.IconSize.BUTTON))
+        b.connect("clicked", lambda _: accion())
+        return b
+
+    def hoja_apagado(self):
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, halign=Gtk.Align.CENTER, margin=24)
+        ac = Gtk.Label(label="AC", halign=Gtk.Align.CENTER)
+        ac.get_style_context().add_class("ac")
+        c.add(ac)
+        self.limpiando = Gtk.Label(justify=Gtk.Justification.CENTER, no_show_all=True)
+        c.add(self.limpiando)
+        c.add(self.boton("system-shutdown", "Prender", lambda: self.cambiar({"prendido": True})))
+        return c
+
+    def hoja_extras(self):
+        f = Gtk.Grid(row_spacing=10, column_spacing=10, halign=Gtk.Align.CENTER, border_width=14)
+        self.casillas = {}
+        for i, (k, (titulo, texto)) in enumerate(EXTRAS.items()):
+            b = self.casillas[k] = Gtk.CheckButton(label=texto)
+            b.connect("toggled", lambda b, k=k: self.pintando or self.cambiar({k: b.get_active()}))
+            f.attach(Gtk.Label(label=f"{titulo}:", xalign=1), 0, i, 1, 1)
+            f.attach(b, 1, i, 1, 1)
+        self.limite = Gtk.ComboBoxText(hexpand=True)
+        for v, texto in LIMITE.items():
+            self.limite.append(str(v), texto)
+        self.limite.connect("changed", lambda c: self.pintando or c.get_active_id() is None
+                            or self.cambiar({"limite": int(c.get_active_id())}))
+        self.b_limpieza = self.boton("edit-clear-all", "Iniciar…", self.limpiar)
+        for i, (titulo, w) in enumerate((("Potencia", self.limite), ("Autolimpieza", self.b_limpieza)), len(EXTRAS)):
+            f.attach(Gtk.Label(label=f"{titulo}:", xalign=1), 0, i, 1, 1)
+            f.attach(w, 1, i, 1, 1)
+        return f
+
+    def hoja_datos(self):
+        f = Gtk.Grid(row_spacing=8, column_spacing=14, halign=Gtk.Align.CENTER, border_width=14)
+        self.lecturas = {}
+        for i, (titulo, a, _) in enumerate(DATOS):
+            self.lecturas[a] = Gtk.Label(label="--", xalign=0, width_chars=8, selectable=False)
+            f.attach(Gtk.Label(label=f"{titulo}:", xalign=1), 0, i, 1, 1)
+            f.attach(self.lecturas[a], 1, i, 1, 1)
+        return f
+
+    def limpiar(self):
+        d = Gtk.MessageDialog(transient_for=self if self.is_visible() else None, modal=True,
+                              message_type=Gtk.MessageType.QUESTION, text="¿Iniciar la autolimpieza?",
+                              secondary_text="El equipo deja de climatizar mientras dura y no se puede frenar desde la app.")
+        d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Iniciar", Gtk.ResponseType.OK)
+        r = d.run()
+        d.destroy()
+        if r == Gtk.ResponseType.OK and self.e and self.e["prendido"]:
+            self.cambiar({"limpieza": True})
+
+    def hoja_control(self):
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, border_width=14)
+        arriba = Gtk.Box(spacing=12)
+        self.ambiente = Gtk.Label(xalign=0)
+        arriba.pack_start(self.ambiente, True, True, 0)
+        arriba.add(self.boton("system-shutdown", "Apagar", lambda: self.cambiar({"prendido": False})))
+        c.add(arriba)
+
+        t = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
+        self.temp = Gtk.Label(width_chars=5)
+        self.temp.get_style_context().add_class("temp")
+        for icono, nombre, d in (("list-remove", "Bajar temperatura", -1), (None, None, 0), ("list-add", "Subir temperatura", 1)):
+            if not d:
+                t.add(self.temp)
+                continue
+            b = Gtk.Button.new_from_icon_name(icono, Gtk.IconSize.LARGE_TOOLBAR)
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_tooltip_text(nombre)
+            b.connect("clicked", lambda _, d=d: self.cambiar({"temp": min(30.0, max(16.0, self.e["temp"] + d))}))
+            t.add(b)
+        c.add(t)
+
+        # Formulario como los de KDE: etiquetas a la derecha, controles a la izquierda
+        f = Gtk.Grid(row_spacing=8, column_spacing=10, halign=Gtk.Align.CENTER)
+        c.add(f)
+        self.combos = {}
+        for i, (k, texto, opciones) in enumerate((("modo", "Modo:", MODOS), ("fan", "Ventilador:", FAN),
+                                                  ("vertical", "Aleta vertical:", ALETA),
+                                                  ("horizontal", "Aleta horizontal:", ALETA))):
+            combo = self.combos[k] = Gtk.ComboBoxText(hexpand=True)
+            for v, nombre in opciones.items():
+                combo.append(v, nombre)
+            combo.connect("changed", self.elegir, k)
+            f.attach(Gtk.Label(label=texto, xalign=1), 0, i, 1, 1)
+            f.attach(combo, 1, i, 1, 1)
+        self.turbo = Gtk.CheckButton(label="Máxima potencia")
+        self.turbo.connect("toggled", lambda b: self.pintando or self.cambiar({"turbo": b.get_active()}))
+        f.attach(Gtk.Label(label="Turbo:", xalign=1), 0, 4, 1, 1)
+        f.attach(self.turbo, 1, 4, 1, 1)
+        self.sonido = Gtk.CheckButton(label="Pitar con cada orden", active=not SILENCIO.exists())
+        self.sonido.connect("toggled", self.cambiar_sonido)
+        f.attach(Gtk.Label(label="Sonido:", xalign=1), 0, 5, 1, 1)
+        f.attach(self.sonido, 1, 5, 1, 1)
+        return c
+
+    def hoja_favoritos(self):
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=10)
+        self.lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        c.add(self.lista)
+        self.nuevo = Gtk.Box(spacing=6)
+        self.nombre = Gtk.Entry(placeholder_text="Nombre para lo actual", max_length=30, width_chars=20)
+        self.nombre.connect("activate", lambda _: self.guardar_fav())
+        self.nuevo.add(self.nombre)
+        self.nuevo.add(self.boton("document-save", "Guardar", self.guardar_fav))
+        c.add(self.nuevo)
+        c.show_all()
+        self.listar_favs()
+        pop = Gtk.Popover()
+        pop.add(c)
+        return pop
+
+    def listar_favs(self):
+        for w in self.lista.get_children():
+            w.destroy()
+        if not self.favs:
+            self.lista.add(Gtk.Label(label="Todavía no hay favoritos", margin=6))
+        for n, f in self.favs.items():
+            fila = Gtk.Box(spacing=4)
+            b = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
+            texto = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=32)
+            texto.set_markup(f"{GLib.markup_escape_text(n)}\n<small>{self.describir(f)}</small>")
+            b.add(texto)
+            b.connect("clicked", lambda _, n=n: self.usar_fav(n))
+            fila.pack_start(b, True, True, 0)
+            x = Gtk.Button.new_from_icon_name("edit-delete", Gtk.IconSize.BUTTON)
+            x.set_relief(Gtk.ReliefStyle.NONE)
+            x.set_valign(Gtk.Align.CENTER)
+            x.set_tooltip_text(f"Borrar {n}")
+            x.connect("clicked", lambda _, n=n: self.borrar_fav(n))
+            fila.add(x)
+            self.lista.add(fila)
+        self.lista.show_all()
+
+    def describir(self, f):
+        aletas = [k for k in ("vertical", "horizontal") if f[k]]
+        return " · ".join([MODOS[f["modo"]] + (f" {grados(f['temp'])}" if "temp" in f else "")]
+                          + ([f"ventilador {FAN[f['fan']].lower()}"] if "fan" in f else [])
+                          + [k.replace("_", " ") for k in (*ESPECIALES, "sin_viento", "ionizador") if f.get(k)]
+                          + ([f"potencia {f['limite']} %"] if f.get("limite", 100) != 100 else [])
+                          + (["aletas " + " y ".join(aletas)] if aletas else []))
+
+    def guardar_fav(self):
+        n = " ".join(self.nombre.get_text().split())
+        if not n or not self.e or not self.e["prendido"]:
+            return self.nombre.grab_focus()
+        try:
+            # Mismo nombre, aunque cambien las mayúsculas: se reemplaza
+            favs = {k: v for k, v in self.favs.items() if k.lower() != n.lower()}
+            self.cambiar_favs({**favs, n: como_favorito(self.e)})
+            self.nombre.set_text("")
+        except AireError as x:
+            self.aviso_txt.set_text(f"No pude guardar el favorito: {x}")
+            self.aviso.show()
+
+    def borrar_fav(self, n):
+        self.cambiar_favs({k: v for k, v in self.favs.items() if k != n})
+
+    def cambiar_favs(self, favs):
+        guardar_favoritos(favs)
+        self.favs = favs
+        self.listar_favs()
+        self.icono.menu.poner(self.items())
+
+    def usar_fav(self, n):
+        self.b_favs.get_popover().popdown()
+        for k in ("pos_vertical", "pos_horizontal"):
+            self.pend.pop(k, None)
+        self.cambiar(self.favs[n])
+
+    def elegir(self, combo, k):
+        v = combo.get_active_id()
+        if self.pintando or v is None:
+            return
+        if k in ("modo", "fan"):
+            return self.cambiar({k: v})
+        self.pend.pop(f"pos_{k}", None)
+        self.cambiar({k: v == "mover", **({f"pos_{k}": int(v)} if v.isdigit() else {})})
+
+    def cambiar_sonido(self, b):
+        if b.get_active():
+            SILENCIO.unlink(missing_ok=True)
+        else:
+            SILENCIO.parent.mkdir(parents=True, exist_ok=True)
+            SILENCIO.touch()
+        self.icono.menu.poner(self.items())
+
+    def cambiar(self, cambios):
+        """Muestra el cambio ya y junta los clics seguidos en una sola orden."""
+        try:
+            cambios = ajustar(self.e, cambios)
+        except AireError as x:
+            self.aviso_txt.set_text(str(x))
+            self.aviso.show()
+            return self.pintar()
+        self.e = {**self.e, **cambios}
+        self.pend.update(cambios)
+        self.pintar()
+        if self.espera:
+            GLib.source_remove(self.espera)
+        self.espera = GLib.timeout_add(600, self.enviar)
+
+    def enviar(self):
+        self.espera = 0
+        cambios, self.pend = self.pend, {}
+        self.pedir(cambios)
+        return False
+
+    def pedir(self, cambios=None):
+        self.en_curso += 1
+        datos = not cambios and self.viendo_datos()
+
+        def tarea():
+            try:
+                r, error = asyncio.run(self.operar(cambios, datos)), ""
+            except AireError as x:
+                r, error = None, str(x)
+            except Exception as x:
+                r, error = None, f"Error inesperado: {x!r}"
+            GLib.idle_add(self.recibir, r, error, bool(cambios))
+        self.hilo.submit(tarea)
+        return False
+
+    def recibir(self, e, error, era_orden):
+        self.en_curso -= 1
+        self.fallas = self.fallas + 1 if error else 0
+        if era_orden:
+            self.ultima_orden = GLib.get_monotonic_time() / 1e6
+        if error and not era_orden and self.e and self.fallas < 3:
+            return False  # un corte breve: queda lo último leído y el reloj reintenta a los 10 s
+        if error:
+            self.aviso_txt.set_text(error)
+            self.aviso.show()
+            if not self.pend:
+                self.e = None  # no mostrar como real algo que el aire no confirmó
+            if era_orden:
+                self.fallo_orden = True
+            if era_orden and not self.reintento:
+                self.reintento = True
+                GLib.timeout_add_seconds(3, self.reintentar)
+        else:
+            if self.fallo_orden:
+                self.fallo_orden = False  # dejar leer el aviso hasta la próxima lectura
+            else:
+                self.aviso.hide()
+            self.avisar(e)
+            if not self.en_curso:
+                self.e = {**e, **self.pend}
+            for _, a, unidad in DATOS:
+                if "datos" in e:
+                    self.lecturas[a].set_text(mostrar(e["datos"][a], unidad))
+        self.pintar()
+        return False
+
+    def viendo_datos(self):
+        limpiando = self.visto and self.visto["limpieza"]
+        return limpiando or self.is_visible() and self.solapas.get_current_page() == 2
+
+    def notificar(self, titulo, texto, fija=False):
+        self.icono.bus.call(
+            "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+            GLib.Variant("(susssasa{sv}i)", ("Aire Surrey", 0, "aire-surrey", titulo, texto, [],
+                                            {"desktop-entry": GLib.Variant("s", "aire-surrey")}, 0 if fija else -1)),
+            None, Gio.DBusCallFlags.NONE, -1, None, None)
+
+    def avisar(self, e):
+        """Compara lo que confirmó el aire con la lectura anterior y avisa lo que no salió de la app."""
+        antes, etapa = self.visto, self.etapa
+        if antes:  # None = esa respuesta no llegó: se mantiene lo último sabido
+            e = {k: antes.get(k) if v is None else v for k, v in e.items()}
+        self.visto = e
+        if not e["limpieza"]:
+            self.etapa = None
+        elif "datos" in e:
+            self.etapa = etapa_limpieza(e["datos"], etapa)
+        if not antes:
+            return
+        modo = f"{MODOS.get(e['modo'], e['modo'])} {grados(e['temp'])}"
+        if e["limpieza"] and not antes["limpieza"]:
+            self.notificar("Empezó la autolimpieza", "Puede tardar hasta 45 minutos.")
+        elif antes["limpieza"] and not e["limpieza"]:
+            self.notificar("Terminó la autolimpieza", f"El aire quedó {'prendido en ' + modo if e['prendido'] else 'apagado'}.", True)
+        elif e["limpieza"]:
+            if etapa is not None and self.etapa != etapa:
+                self.notificar("Autolimpieza", f"Ahora está {ETAPAS[self.etapa]}.")
+        elif GLib.get_monotonic_time() / 1e6 - self.ultima_orden < GRACIA:
+            return  # lo pidió la app
+        elif e["prendido"] != antes["prendido"]:
+            self.notificar("Prendieron el aire desde afuera" if e["prendido"] else "Apagaron el aire desde afuera",
+                           modo if e["prendido"] else "")
+        elif e["prendido"] and (cambios := self.diferencias(antes, e)):
+            self.notificar("Cambio desde afuera", "\n".join(cambios))
+
+    def diferencias(self, antes, e):
+        """Qué cambió entre dos lecturas, en palabras."""
+        def aleta(x, k):
+            return ALETA["mover" if x[k] else str(x[f"pos_{k}"] or "quieta")].lower()
+        r = []
+        if e["modo"] != antes["modo"]:
+            r.append(f"Modo: {MODOS.get(antes['modo'], antes['modo'])} → {MODOS.get(e['modo'], e['modo'])}")
+        if e["temp"] != antes["temp"]:
+            r.append(f"Temperatura: {grados(antes['temp'])} → {grados(e['temp'])}")
+        especial = [k for k in ESPECIALES if e[k] != antes[k]]
+        if e["fan"] != antes["fan"] and not especial:  # si cambió una función especial, el ventilador la sigue
+            r.append(f"Ventilador: {FAN.get(antes['fan'], antes['fan'])} → {FAN.get(e['fan'], e['fan'])}")
+        for k in ("vertical", "horizontal"):
+            if aleta(e, k) != aleta(antes, k):
+                r.append(f"Aleta {k}: {aleta(e, k)}")
+        for k, titulo in {"turbo": "Turbo", **{k: t for k, (t, _) in EXTRAS.items()}}.items():
+            if e[k] != antes[k]:
+                r.append(f"{titulo}: {'sí' if e[k] else 'no'}")
+        if e["limite"] != antes["limite"]:
+            r.append(f"Potencia: {LIMITE.get(e['limite'], e['limite'])}")
+        return r
+
+    def reintentar(self):
+        self.reintento = False
+        return self.pedir()
+
+    def reloj(self):
+        """Cada 30 s; cada 10 s si se están mirando los datos o no hay conexión."""
+        self.vueltas += 1
+        if not self.en_curso and not self.pend and (self.vueltas % 3 == 0 or self.fallas or not self.e or self.viendo_datos()):
+            self.pedir()
+        return True
+
+    def mover_aleta(self, k):
+        self.pend.pop(f"pos_{k}", None)
+        self.cambiar({k: not self.e[k]})
+
+    def tocar(self, casilla):
+        casilla.set_active(not casilla.get_active())
+        self.pintar()
+
+    def items(self):
+        """Menú del clic derecho."""
+        e, hay = self.e, bool(self.e)
+        salir = {"texto": "Salir", "accion": self.salir}
+        favs = [{"texto": "Favoritos", "activo": hay, "sub": [
+            {"texto": n, "activo": hay, "accion": lambda n=n: self.usar_fav(n)} for n in self.favs]
+            or [{"clave": 0, "texto": "Se crean desde la ventana", "activo": False}]}]
+        if hay and not e["prendido"]:
+            return [*([{"texto": "Autolimpieza en curso", "activo": False}] if e["limpieza"] else []),
+                    {"texto": "Prender", "accion": lambda: self.cambiar({"prendido": True})},
+                    *(favs if self.favs else []), salir]
+
+        def sub(texto, campo, opciones):
+            return {"texto": texto, "activo": hay, "sub": [
+                {"texto": t, "radio": True, "tilde": hay and e[campo] == v, "activo": hay,
+                 "accion": lambda v=v: self.cambiar({campo: v})} for v, t in opciones.items()]}
+
+        def grado(d):
+            return lambda: self.cambiar({"temp": min(30.0, max(16.0, self.e["temp"] + d))})
+        return [
+            {"clave": "info", "texto": self.icono.detalle, "activo": False}, {},
+            {"texto": "Apagar", "activo": hay, "accion": lambda: self.cambiar({"prendido": False})},
+            {"texto": "Subir 1°", "activo": hay, "accion": grado(1)},
+            {"texto": "Bajar 1°", "activo": hay, "accion": grado(-1)},
+            {"texto": "Turbo", "tilde": hay and e["turbo"], "activo": hay and e["modo"] in ESPECIALES["turbo"],
+             "accion": lambda: self.cambiar({"turbo": not self.e["turbo"]})},
+            *favs,
+            sub("Temperatura", "temp", {float(t): f"{t}°" for t in range(16, 31)}),
+            sub("Modo", "modo", MODOS), sub("Ventilador", "fan", FAN),
+            {"texto": "Aletas", "activo": hay, "sub": [
+                {"texto": k.capitalize(), "tilde": hay and e[k], "activo": hay, "accion": lambda k=k: self.mover_aleta(k)}
+                for k in ("vertical", "horizontal")]},
+            {"texto": "Más funciones", "activo": hay, "sub": [
+                *({"texto": t, "tilde": hay and bool(e[k]), "activo": hay and e["modo"] in ESPECIALES.get(k, MODOS),
+                   "accion": lambda k=k: self.cambiar({k: not self.e[k]})} for k, (t, _) in EXTRAS.items()),
+                sub("Potencia", "limite", LIMITE),
+                {"texto": "Autolimpieza…", "activo": hay and not e["limpieza"], "accion": self.limpiar}]}, {},
+            {"texto": "Sonido off" if self.sonido.get_active() else "Sonido on", "accion": lambda: self.tocar(self.sonido)},
+            {"texto": "Actualizar", "accion": self.pedir},
+            {"texto": "Iniciar con la sesión", "tilde": self.pie_inicio.get_active(),
+             "accion": lambda: self.tocar(self.pie_inicio)},
+            salir]
+
+    def pintar(self):
+        self.pintar_ventana()
+        self.icono.menu.poner(self.items())
+
+    def pintar_ventana(self):
+        e = self.e
+        self.hojas.set_sensitive(bool(e))
+        self.extras.set_sensitive(bool(e))
+        self.b_favs.set_sensitive(bool(e))
+        self.nuevo.set_visible(bool(e) and e["prendido"])  # apagado no hay nada que guardar
+        if not e:
+            return self.icono.poner("?", "9fb0bd", "101820", self.aviso_txt.get_text() or "Conectando…")
+        ambiente = f"Interior {grados(e['interior'])} · Exterior {grados(e['exterior'])}"
+        if e["prendido"]:
+            self.icono.poner(f"{e['temp']:.0f}", *COLOR.get(e["modo"], ("9fb0bd", "000000")),
+                             f"{MODOS.get(e['modo'], e['modo'])} {grados(e['temp'])}{' · Turbo' if e['turbo'] else ''} · {ambiente}",
+                             e["turbo"])
+        else:
+            self.icono.poner("AC", "ffffff", "ff0000", f"{'Autolimpieza en curso' if e['limpieza'] else 'Apagado'} · {ambiente}")
+        if not e["prendido"] and self.solapas.get_current_page() == 1:
+            self.solapas.set_current_page(0)
+        self.extras.set_visible(e["prendido"])  # Control y Datos están siempre
+        self.limpiando.set_text("Autolimpieza en curso" + (f"\n{ETAPAS[self.etapa]}" if self.etapa is not None else ""))
+        self.limpiando.set_visible(bool(e["limpieza"]))
+        self.pie_inicio.set_visible(e["prendido"])
+        self.barra.set_name("barra-" + (e["modo"] if e["prendido"] else "apagado"))
+        self.pintando = True
+        self.hojas.set_visible_child_name("prendido" if e["prendido"] else "apagado")
+        self.ambiente.set_text(ambiente)
+        self.temp.set_text(grados(e["temp"]))
+        self.turbo.set_active(e["turbo"])
+        self.turbo.set_sensitive(e["modo"] in ESPECIALES["turbo"])
+        for k, b in self.casillas.items():
+            b.set_active(bool(e[k]))
+            b.set_sensitive(e["modo"] in ESPECIALES.get(k, MODOS))
+        self.limite.set_active_id(str(e["limite"]))
+        self.b_limpieza.set_sensitive(not e["limpieza"])
+        self.b_limpieza.set_label("En curso" if e["limpieza"] else "Iniciar…")
+        for k, combo in self.combos.items():
+            v = e[k]
+            if k in ("vertical", "horizontal"):
+                v = "mover" if v else str(e[f"pos_{k}"] or "quieta")
+            combo.set_active_id(v)
+        self.pintando = False
+
+    def salir(self):
+        if self.espera:  # no perder un cambio hecho justo antes de cerrar
+            GLib.source_remove(self.espera)
+            self.enviar()
+        self.get_application().quit()
+
+
+class App(Gtk.Application):
+    def __init__(self, es_demo):
+        super().__init__(application_id="local.AireSurrey" + ("Demo" if es_demo else ""),
+                         flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.es_demo, self.oculta = es_demo, "--oculta" in sys.argv
+
+    def do_activate(self):
+        if self.get_windows():
+            return self.get_windows()[0].present()
+        # El tema Breeze toma los colores de KDE que están en ~/.config/gtk-3.0/colors.css
+        Gtk.Settings.get_default().set_property("gtk-theme-name", "Breeze")
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        ventana = Ventana(self, simular if self.es_demo else operar)
+        Gtk.StyleContext.add_provider_for_screen(ventana.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if not self.oculta:
+            ventana.present()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("aire-surrey")  # une la ventana con aire-surrey.desktop
+    App("--demo" in sys.argv).run(None)
