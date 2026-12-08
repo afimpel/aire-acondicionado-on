@@ -84,7 +84,7 @@ Según lo que **mi equipo informe** que soporta:
 - Franja arriba con el color del modo.
 - Se puede maximizar, con **controles que crecen con ella**: letras, botones, casillas, íconos y gráfico, todo en la misma
   proporción y sin cortarse. Al restaurarla, tiene que volver a su tamaño normal.
-- **Ícono de Apagar y Prender unificado:** el mismo en los dos botones y en cualquier monitor.
+- **Ícono de Apagar y Prender unificado:** el mismo en los dos botones y en cualquier monitor. Apagar va en rojo y Prender en verde.
 - Con el estilo nativo de mi escritorio y un acceso en el menú de aplicaciones.
 
 ### Bandeja (Windows y Linux)

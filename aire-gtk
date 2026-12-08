@@ -36,6 +36,13 @@ AUTOSTART = Path.home() / ".config/autostart/aire-surrey.desktop"
 CSS = b"""
 .temp { font-weight: 300; }
 .ac { background: white; color: red; font-weight: bold; }
+button.apagar, button.prender { color: white; background-image: none; }
+button.apagar { background-color: #d00000; border-color: #d00000; }
+button.apagar:hover { background-color: #e83030; }
+button.prender { background-color: #008000; border-color: #008000; }
+button.prender:hover { background-color: #109010; }
+button.apagar:active { background-color: #a00000; }
+button.prender:active { background-color: #006000; }
 """ + "".join(f"#barra-{m} {{ background: #{c}; }}\n" for m, (c, _) in {**COLOR, "apagado": ("ffffff", "")}.items()).encode()
 DESKTOP = f"""[Desktop Entry]
 Type=Application
@@ -289,9 +296,11 @@ class Ventana(Gtk.ApplicationWindow):
             AUTOSTART.unlink(missing_ok=True)
         self.icono.menu.poner(self.items())
 
-    def boton(self, icono, texto, accion):
+    def boton(self, icono, texto, accion, clase=None):
         b = Gtk.Button(label=texto, always_show_image=True, valign=Gtk.Align.CENTER,
                        image=Gtk.Image.new_from_icon_name(icono, Gtk.IconSize.BUTTON))
+        if clase:
+            b.get_style_context().add_class(clase)
         b.connect("clicked", lambda _: accion())
         return b
 
@@ -302,7 +311,7 @@ class Ventana(Gtk.ApplicationWindow):
         c.add(ac)
         self.limpiando = Gtk.Label(justify=Gtk.Justification.CENTER, no_show_all=True)
         c.add(self.limpiando)
-        c.add(self.boton("system-shutdown-symbolic", "Prender", lambda: self.cambiar({"prendido": True})))
+        c.add(self.boton("system-shutdown-symbolic", "Prender", lambda: self.cambiar({"prendido": True}), "prender"))
         return c
 
     def hoja_extras(self):
@@ -348,7 +357,7 @@ class Ventana(Gtk.ApplicationWindow):
         arriba = Gtk.Box(spacing=12)
         self.ambiente = Gtk.Label(xalign=0)
         arriba.pack_start(self.ambiente, True, True, 0)
-        arriba.add(self.boton("system-shutdown-symbolic", "Apagar", lambda: self.cambiar({"prendido": False})))
+        arriba.add(self.boton("system-shutdown-symbolic", "Apagar", lambda: self.cambiar({"prendido": False}), "apagar"))
         c.add(arriba)
 
         t = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
