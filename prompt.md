@@ -2,7 +2,7 @@
 
 Para armar algo como este proyecto con **tu** aire y **tu** sistema operativo.
 
-> El proyecto original fue probado en **Parrot OS 7.5 con KDE** y un Surrey 553NIQ12KN81F (Midea V3).
+> El proyecto original fue probado en **Parrot OS 7.5 (base Debian 13) con KDE** y un Surrey 553NIQ12KN81F (Midea V3).
 > Para otros equipos y sistemas, este prompt es un punto de partida.
 
 1. Abrí un asistente que pueda ejecutar comandos en tu PC (por ejemplo, Claude Code) en una carpeta vacía.
@@ -20,7 +20,7 @@ Quiero controlar mi aire acondicionado desde esta computadora, por la red local.
 - Sistema operativo y escritorio: [Windows 11 / macOS / Linux con KDE, GNOME…]
 - Qué quiero: [ícono en la bandeja o barra de menú / ventana / consola / todo]
 
-**Referencia:** https://github.com/afimpel/aire-acondicionado-on (Python, Midea V3, probado en Parrot OS 7.5 con KDE, licencia MIT).
+**Referencia:** https://github.com/afimpel/aire-acondicionado-on (Python, Midea V3, probado en Parrot OS 7.5, base Debian 13, con KDE, licencia MIT).
 Leé su README y su código. Reusá lo que sirva y adaptá el resto a mi equipo y a mi sistema.
 
 ## Cómo trabajar

@@ -6,6 +6,22 @@ Control por LAN de un aire Surrey inverter WiFi (553NIQ12KN81F, protocolo Midea 
 - `aire`: lo mismo desde la consola (`./aire --help`).
 - `nucleo.py`: lógica común. `menu_dbus.py`: menú de bandeja (com.canonical.dbusmenu). `grafico.py`: historial de temperaturas (7 días, en `~/.local/share/aire/historial.csv`) y su gráfico.
 
+## Capturas
+
+Tomadas en modo demo: los valores son simulados.
+
+| Control | Más funciones | Datos |
+|---|---|---|
+| ![Control](capturas/control.png) | ![Más funciones](capturas/mas-funciones.png) | ![Datos](capturas/datos.png) |
+
+| Gráfico | Apagado |
+|---|---|
+| ![Gráfico](capturas/grafico.png) | ![Apagado](capturas/apagado.png) |
+
+Ícono de la bandeja: frío, calor, secado, ventilador, auto, frío con turbo (subrayado) y apagado.
+
+![Íconos de la bandeja](capturas/iconos.png)
+
 ## Instalación
 
 Necesita Python 3, PyGObject con GTK 3 y pycairo del sistema, y el tema GTK Breeze.
@@ -20,7 +36,7 @@ install -Dm644 aire-surrey.svg ~/.local/share/icons/hicolor/scalable/apps/aire-s
 
 ## ¿Otro aire u otro sistema operativo?
 
-Este proyecto fue probado en **Parrot OS 7.5 con KDE**.
+Este proyecto fue probado en **Parrot OS 7.5 (base Debian 13) con KDE**.
 
 En [prompt.md](prompt.md) hay un prompt para armar lo mismo con tu equipo, usando un asistente de IA.
 
