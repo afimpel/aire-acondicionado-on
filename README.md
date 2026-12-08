@@ -20,7 +20,7 @@ Tomadas en modo demo: los valores son simulados.
 
 Ícono de la bandeja, con la temperatura elegida:
 
-| ![Frío](capturas/icono-frio.png) | ![Calor](capturas/icono-calor.png) | ![Secado](capturas/icono-secado.png) | ![Ventilador](capturas/icono-ventilador.png) | ![Auto](capturas/icono-auto.png) | ![Frío con turbo](capturas/icono-frio-turbo.png) | ![Calor con turbo](capturas/icono-calor-turbo.png) | ![Apagado](capturas/icono-apagado.png) |
+| <img src="capturas/icono-frio.png" width="48" alt="Frío"> | <img src="capturas/icono-calor.png" width="48" alt="Calor"> | <img src="capturas/icono-secado.png" width="48" alt="Secado"> | <img src="capturas/icono-ventilador.png" width="48" alt="Ventilador"> | <img src="capturas/icono-auto.png" width="48" alt="Auto"> | <img src="capturas/icono-frio-turbo.png" width="48" alt="Frío con turbo"> | <img src="capturas/icono-calor-turbo.png" width="48" alt="Calor con turbo"> | <img src="capturas/icono-apagado.png" width="48" alt="Apagado"> |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Frío | Calor | Secado | Ventilador | Auto | Frío con turbo | Calor con turbo | Apagado |
 
