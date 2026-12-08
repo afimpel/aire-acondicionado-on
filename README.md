@@ -1,6 +1,4 @@
-# Aire Surrey
-
-<img src="aire-surrey.svg" width="96" alt="Ícono de Aire Surrey">
+# <img src="aire-surrey.svg" width="40" align="top" alt=""> Aire Surrey
 
 Control por LAN de un aire Surrey inverter WiFi (553NIQ12KN81F, protocolo Midea V3) desde Linux con KDE.
 
