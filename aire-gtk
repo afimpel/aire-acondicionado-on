@@ -147,7 +147,7 @@ class Icono:
 
 class Ventana(Gtk.ApplicationWindow):
     def __init__(self, app, operar):
-        super().__init__(application=app, title="Aire Surrey", resizable=False, icon_name="aire-surrey")
+        super().__init__(application=app, title="Aire Surrey", icon_name="aire-surrey")
         self.operar, self.e, self.pend = operar, None, {}
         self.en_curso, self.espera, self.pintando = 0, 0, False
         self.fallo_orden = self.reintento = False
@@ -164,7 +164,7 @@ class Ventana(Gtk.ApplicationWindow):
         self.aviso_txt = Gtk.Label(wrap=True, max_width_chars=40, xalign=0, visible=True)
         self.aviso.get_content_area().add(self.aviso_txt)
         caja.add(self.aviso)
-        self.hojas = Gtk.Stack(vhomogeneous=False)
+        self.hojas = Gtk.Stack(vhomogeneous=False, halign=Gtk.Align.CENTER)  # al agrandar, solo crece el gráfico
         self.hojas.add_named(Gtk.Label(label="Conectando…", margin=40), "espera")
         self.hojas.add_named(self.hoja_apagado(), "apagado")
         control = self.hoja_control()
@@ -177,7 +177,7 @@ class Ventana(Gtk.ApplicationWindow):
                              ("Gráfico", self.grafico)):
             self.solapas.append_page(hoja, Gtk.Label(label=titulo))
         self.solapas.connect("switch-page", lambda _n, _h, i: i == 2 and GLib.idle_add(self.pedir))
-        caja.add(self.solapas)
+        caja.pack_start(self.solapas, True, True, 0)
 
         self.favs = favoritos()
         self.b_favs = Gtk.MenuButton(label="Favoritos", always_show_image=True, sensitive=False,
@@ -270,7 +270,7 @@ class Ventana(Gtk.ApplicationWindow):
             self.cambiar({"limpieza": True})
 
     def hoja_control(self):
-        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, border_width=14)
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, border_width=14, width_request=290)
         arriba = Gtk.Box(spacing=12)
         self.ambiente = Gtk.Label(xalign=0)
         arriba.pack_start(self.ambiente, True, True, 0)
