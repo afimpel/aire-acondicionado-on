@@ -70,6 +70,9 @@ Funciones, según lo que **mi equipo informe** que soporta:
 - Turbo, eco, dormir, límite de potencia, display, sonido y autolimpieza (con confirmación).
 - Favoritos: guardar la configuración actual con un nombre y aplicarla con un clic.
 - Ícono con la temperatura elegida y un color por modo; apagado, "AC" en rojo sobre blanco.
+- Ventana que se pueda maximizar, con **controles que crecen con ella**: letras, botones, casillas, íconos y gráfico, todo en la misma
+  proporción y sin cortarse. Al restaurarla, tiene que volver a su tamaño normal.
+- **Ícono de Apagar y Prender unificado:** el mismo en los dos botones y en cualquier monitor.
 - Datos técnicos: compresor, serpentinas, consumo y código de error.
 - Gráfico de temperatura interior, exterior y elegida, con historial local.
 - Notificaciones cuando alguien cambia algo desde el control remoto o el celular, y cuando termina la autolimpieza.
@@ -85,6 +88,10 @@ Funciones, según lo que **mi equipo informe** que soporta:
 5. **Una orden por clic.** Juntá los clics seguidos de + y − en una sola.
 6. **Ignorar las incompatibilidades.** Turbo, eco, dormir y anti-helada se excluyen entre sí y dependen del modo.
 7. **Confiar en que el menú se refresca solo.** KDE guarda cada submenú en caché: hay que avisarle los cambios de cada uno.
+8. **Agrandar sin poder volver.** Si el contenido agrandado le fija un mínimo a la ventana, después no se achica. En GTK 3, además,
+   los desplegables recuerdan el ancho anterior y hay que forzarlos a recalcularlo.
+9. **Íconos que cambian según el monitor.** El tema elige otra variante según la escala de la pantalla: usá la versión simbólica
+   (por ejemplo, `system-shutdown-symbolic`) o uno propio.
 
 ## Al terminar
 
